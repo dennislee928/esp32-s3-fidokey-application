@@ -65,7 +65,9 @@ jobs:
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) }
           "VERSION=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Unit tests
-        run: go test ./internal/...
+        run: |
+          go vet ./...
+          go test ./...
       - name: Build .exe and NSIS setup .exe
         run: wails build -platform windows/amd64 -nsis -trimpath -clean -ldflags "-s -w"
       - name: Build .msi
