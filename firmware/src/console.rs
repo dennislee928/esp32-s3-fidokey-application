@@ -15,9 +15,9 @@ const HELP: &str = "\r\nESP32-S3 FIDO2 key - config console\r\n\
   setpin <pin>            set the PIN (only when no PIN is set)\r\n\
   changepin <old> <new>   change the PIN\r\n\
   factory-reset           erase PIN and ALL credentials (then short-press the button)\r\n\
+  reboot                  restart the key\r\n\
 \r\n\
-Button: short press = approve a FIDO request; hold 10 s = factory reset.\r\n\
-  reboot                  restart the key\r\n";
+Button (BOOT): short press = approve a FIDO request; hold 10 s = factory reset.\r\n";
 
 async fn out(uart: &mut Uart<'_, Async>, s: &str) {
     let mut b = s.as_bytes();
