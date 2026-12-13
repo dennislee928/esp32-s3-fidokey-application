@@ -2,3 +2,5 @@ build/bin/
 dist/
 frontend/wailsjs/
 .DS_Store
+backup/
+firmware/target/

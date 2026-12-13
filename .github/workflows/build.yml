@@ -82,10 +82,43 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  firmware:
+    name: ESP32-S3 firmware (.bin)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@v4
+      - uses: esp-rs/xtensa-toolchain@v1.6
+        with:
+          default: true
+          buildtargets: esp32s3
+          ldproxy: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: firmware
+      - name: Build firmware
+        run: cargo build --release
+      - name: Install espflash
+        run: cargo install espflash --locked
+      - name: Merged flash image
+        run: |
+          mkdir -p ../dist
+          espflash save-image --chip esp32s3 --merge \
+            target/xtensa-esp32s3-none-elf/release/esp32s3-fidokey \
+            ../dist/esp32s3-fidokey-firmware-merged.bin
+          cp target/xtensa-esp32s3-none-elf/release/esp32s3-fidokey ../dist/esp32s3-fidokey-firmware.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, windows]
+    needs: [macos, windows, firmware]
     runs-on: ubuntu-latest
     permissions:
       contents: write
