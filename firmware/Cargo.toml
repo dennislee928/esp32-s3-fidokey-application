@@ -16,10 +16,9 @@ bench = false
 esp-hal = { version = "=1.2.3", features = ["esp32s3", "unstable"] }
 esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3"] }
 esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "println"] }
-esp-println = { version = "0.18", features = ["esp32s3", "uart"] }
-esp-alloc = "0.11"
+esp-println = { version = "0.18", default-features = false, features = ["esp32s3", "uart", "critical-section", "colors"] }
+esp-alloc = { version = "0.11", features = ["esp32s3"] }
 esp-storage = { version = "0.10", features = ["esp32s3"] }
-embedded-storage = "0.3"
 esp-rtos = { version = "0.4", features = ["esp32s3", "embassy"] }
 embassy-executor = { version = "0.10" }
 embassy-usb = { version = "0.5", default-features = false }

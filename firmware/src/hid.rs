@@ -30,6 +30,8 @@ const ERR_INVALID_CHANNEL: u8 = 0x0B;
 const BROADCAST: u32 = 0xFFFF_FFFF;
 const MAX_MSG: usize = 7609;
 const UP_TIMEOUT: Duration = Duration::from_secs(30);
+const SHORT_PRESS_MIN: Duration = Duration::from_millis(30);
+const SHORT_PRESS_MAX: Duration = Duration::from_millis(2000);
 
 async fn send(w: &mut Writer<'_>, cid: u32, cmd: u8, data: &[u8]) {
     let mut p = [0u8; 64];
@@ -58,30 +60,46 @@ async fn send_error(w: &mut Writer<'_>, cid: u32, code: u8) {
 }
 
 /// User presence via the BOOT button (GPIO0, active low) with CTAPHID keepalives.
-struct Up<'a, 'r, 'd> {
+struct Up<'a, 'r, 'd, 'b> {
     reader: &'r mut Reader<'d>,
     writer: &'r mut Writer<'d>,
     cid: u32,
-    button: &'a Input<'d>,
+    button: &'a Input<'b>,
 }
 
-impl Presence for Up<'_, '_, '_> {
+impl Presence for Up<'_, '_, '_, '_> {
+    /// Approve = a short press (released within 2 s). Longer holds are ignored here,
+    /// because holding the button for 10 s is the factory-reset gesture.
     async fn wait_up(&mut self) -> Result<(), u8> {
-        esp_println::println!("[fido] press the BOOT button to confirm");
+        esp_println::println!("[fido] short-press the button to approve");
         let deadline = Instant::now() + UP_TIMEOUT;
         let mut buf = [0u8; 64];
+        // Require a fresh press if the button is already down.
+        let mut armed = !self.button.is_low();
+        let mut pressed_at: Option<Instant> = None;
+        let mut last_keepalive = Instant::now() - Duration::from_secs(1);
         loop {
-            if self.button.is_low() {
-                Timer::after_millis(30).await;
-                if self.button.is_low() {
-                    return Ok(());
+            let low = self.button.is_low();
+            match (armed, low, pressed_at) {
+                (false, false, _) => armed = true,
+                (true, true, None) => pressed_at = Some(Instant::now()),
+                (true, false, Some(t)) => {
+                    let held = t.elapsed();
+                    pressed_at = None;
+                    if held >= SHORT_PRESS_MIN && held <= SHORT_PRESS_MAX {
+                        return Ok(());
+                    }
                 }
+                _ => {}
             }
             if Instant::now() > deadline {
                 return Err(err::USER_ACTION_TIMEOUT);
             }
-            send(self.writer, self.cid, CMD_KEEPALIVE, &[2]).await;
-            if let Either::First(Ok(_)) = select(self.reader.read(&mut buf), Timer::after_millis(100)).await {
+            if last_keepalive.elapsed() >= Duration::from_millis(100) {
+                send(self.writer, self.cid, CMD_KEEPALIVE, &[2]).await;
+                last_keepalive = Instant::now();
+            }
+            if let Either::First(Ok(_)) = select(self.reader.read(&mut buf), Timer::after_millis(15)).await {
                 let cid = u32::from_be_bytes(buf[0..4].try_into().unwrap());
                 if cid == self.cid && buf[4] == CMD_CANCEL {
                     return Err(err::KEEPALIVE_CANCEL);
@@ -100,9 +118,9 @@ struct Pending {
     started: Instant,
 }
 
-pub async fn run(
-    mut reader: Reader<'_>,
-    mut writer: Writer<'_>,
+pub async fn run<'d>(
+    mut reader: Reader<'d>,
+    mut writer: Writer<'d>,
     auth: &Mutex<NoopRawMutex, Authenticator>,
     button: &Input<'_>,
 ) -> ! {

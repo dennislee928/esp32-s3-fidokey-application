@@ -2,7 +2,7 @@
 //!
 //! - Native USB (GPIO19/20): FIDO HID authenticator (CTAP 2.0, PIN protocol 1).
 //! - UART0 (USB-UART bridge, 115200): configuration console.
-//! - BOOT button (GPIO0): user presence.
+//! - BOOT button (GPIO0): short press = approve (user presence), hold 10 s = factory reset.
 #![no_std]
 #![no_main]
 
@@ -10,12 +10,13 @@ extern crate alloc;
 
 mod cbor;
 mod console;
+#[allow(deprecated)]
 mod crypto;
 mod ctap;
 mod hid;
 mod store;
 
-use embassy_futures::join::join3;
+use embassy_futures::join::join4;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_usb::class::hid::{Config as HidConfig, HidReaderWriter, State as HidState};
 use esp_backtrace as _;
@@ -72,7 +73,7 @@ async fn main(_spawner: embassy_executor::Spawner) -> ! {
     let auth = Mutex::<NoopRawMutex, _>::new(ctap::Authenticator::new(store, rng));
 
     // ---- USB ----
-    let usb = Usb::new_fs(peripherals.USB0, peripherals.GPIO20, peripherals.GPIO19);
+    let usb = Usb::new_fs(peripherals.USB_FS, peripherals.GPIO20, peripherals.GPIO19);
     let mut ep_out_buffer = [0u8; 1024];
     let driver = Driver::new(usb, &mut ep_out_buffer, Default::default());
 
@@ -106,6 +107,12 @@ async fn main(_spawner: embassy_executor::Spawner) -> ! {
 
     esp_println::println!("ESP32-S3 FIDO2 key firmware {} started", env!("CARGO_PKG_VERSION"));
 
-    join3(usb.run(), hid::run(reader, writer, &auth, &button), console::run(uart, &auth, &button)).await;
+    join4(
+        usb.run(),
+        hid::run(reader, writer, &auth, &button),
+        console::run(uart, &auth, &button),
+        console::button_monitor(&auth, &button),
+    )
+    .await;
     unreachable!()
 }

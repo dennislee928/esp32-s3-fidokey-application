@@ -3,7 +3,6 @@
 //! 0xA000..0xD000: resident (discoverable) credentials.
 
 use alloc::{string::String, vec::Vec};
-use embedded_storage::{ReadStorage, Storage};
 use esp_storage::FlashStorage;
 
 const STATE_ADDR: u32 = 0x9000;

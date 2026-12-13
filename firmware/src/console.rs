@@ -14,7 +14,9 @@ const HELP: &str = "\r\nESP32-S3 FIDO2 key - config console\r\n\
   status                  show PIN state and stored passkeys\r\n\
   setpin <pin>            set the PIN (only when no PIN is set)\r\n\
   changepin <old> <new>   change the PIN\r\n\
-  factory-reset           erase PIN and ALL credentials (press BOOT to confirm)\r\n\
+  factory-reset           erase PIN and ALL credentials (then short-press the button)\r\n\
+\r\n\
+Button: short press = approve a FIDO request; hold 10 s = factory reset.\r\n\
   reboot                  restart the key\r\n";
 
 async fn out(uart: &mut Uart<'_, Async>, s: &str) {
@@ -106,7 +108,7 @@ async fn exec(line: &str, uart: &mut Uart<'_, Async>, auth: &Mutex<NoopRawMutex,
             out(uart, &msg).await;
         }
         "factory-reset" => {
-            out(uart, "This erases the PIN and ALL passkeys. Press the BOOT button within 10 s to confirm...\r\n").await;
+            out(uart, "This erases the PIN and ALL passkeys. Short-press the button within 10 s to confirm...\r\n").await;
             if wait_button(button, 10).await {
                 auth.lock().await.wipe();
                 out(uart, "Key erased. No PIN is set; use setpin <pin>.\r\n").await;
@@ -154,6 +156,33 @@ pub async fn run(mut uart: Uart<'_, Async>, auth: &Mutex<NoopRawMutex, Authentic
                 }
                 _ => {}
             }
+        }
+    }
+}
+
+/// Watches the button: holding it for 10 s (while powered) factory-resets the key.
+pub async fn button_monitor(auth: &Mutex<NoopRawMutex, Authenticator>, button: &Input<'_>) -> ! {
+    const HOLD: Duration = Duration::from_secs(10);
+    loop {
+        while !button.is_low() {
+            Timer::after_millis(20).await;
+        }
+        let start = Instant::now();
+        let mut announced = false;
+        while button.is_low() {
+            if !announced && start.elapsed() >= Duration::from_secs(3) {
+                esp_println::println!("[button] keep holding for a factory reset...");
+                announced = true;
+            }
+            if start.elapsed() >= HOLD {
+                auth.lock().await.wipe();
+                esp_println::println!("[button] FACTORY RESET done: PIN and all credentials erased");
+                while button.is_low() {
+                    Timer::after_millis(20).await;
+                }
+                break;
+            }
+            Timer::after_millis(20).await;
         }
     }
 }

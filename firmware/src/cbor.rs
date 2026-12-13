@@ -117,11 +117,6 @@ pub fn encode_into(v: &Value, out: &mut Vec<u8>) {
     }
 }
 
-pub fn encode(v: &Value) -> Vec<u8> {
-    let mut out = Vec::new();
-    encode_into(v, &mut out);
-    out
-}
 
 // ---------- decoding ----------
 

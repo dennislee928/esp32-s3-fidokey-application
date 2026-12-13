@@ -42,3 +42,10 @@ func (a *App) ChangePIN(path, current, newPIN string) error {
 	defer a.mu.Unlock()
 	return keyservice.ChangePIN(path, current, newPIN)
 }
+
+// SetPIN sets the first PIN on a key that has none.
+func (a *App) SetPIN(path, newPIN string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return keyservice.SetPIN(path, newPIN)
+}
