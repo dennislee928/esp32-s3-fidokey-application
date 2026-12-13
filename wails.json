@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "ESP32-S3 Key PIN Manager",
+  "outputfilename": "ESP32-S3-Key-PIN-Manager",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dir": "frontend",
+  "author": { "name": "dennislee928" },
+  "info": {
+    "companyName": "dennislee928",
+    "productName": "ESP32-S3 Key PIN Manager",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © 2026 dennislee928",
+    "comments": "Change the PIN of an ESP32-S3 FIDO2 security key"
+  }
+}

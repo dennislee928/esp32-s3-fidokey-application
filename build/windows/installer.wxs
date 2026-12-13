@@ -1,0 +1,30 @@
+<!-- WiX v5 MSI for ESP32-S3 Key PIN Manager.
+     Build: wix build -arch x64 -d Version=1.0.0 -d ExePath=path\to\exe build\windows\installer.wxs -o out.msi -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="ESP32-S3 Key PIN Manager"
+           Manufacturer="dennislee928"
+           Version="$(var.Version)"
+           UpgradeCode="6B1D4F2E-8C3A-4E9B-A1D7-3F5C2E9B8A41"
+           Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="$(sys.SOURCEFILEDIR)icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="ESP32-S3 Key PIN Manager" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="ESP32-S3 Key PIN Manager">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="AppExe" Source="$(var.ExePath)" Name="ESP32-S3-Key-PIN-Manager.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="ESP32-S3 Key PIN Manager"
+                    Description="Change the PIN of an ESP32-S3 FIDO2 security key"
+                    WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" Advertise="yes" />
+        </File>
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

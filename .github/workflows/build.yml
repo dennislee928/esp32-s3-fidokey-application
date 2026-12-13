@@ -1,0 +1,100 @@
+name: Build installers
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WAILS_VERSION: v2.17.2
+
+jobs:
+  macos:
+    name: macOS (.dmg, .pkg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Unit tests
+        run: go vet ./... && go test ./...
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Build .app, .pkg and .dmg
+        run: ./scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installers
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows (.exe, .msi)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Toolchain
+        run: |
+          gcc --version
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+            "C:\Program Files (x86)\NSIS" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+          go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+          dotnet tool install --global wix --version 5.0.2
+      - name: Version
+        run: |
+          $v = (Get-Content wails.json | ConvertFrom-Json).info.productVersion
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) }
+          "VERSION=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Unit tests
+        run: go test ./internal/...
+      - name: Build .exe and NSIS setup .exe
+        run: wails build -platform windows/amd64 -nsis -trimpath -clean -ldflags "-s -w"
+      - name: Build .msi
+        run: wix build -arch x64 -d Version=$env:VERSION -d ExePath=build\bin\ESP32-S3-Key-PIN-Manager.exe build\windows\installer.wxs -o "build\bin\ESP32-S3-Key-PIN-Manager-$env:VERSION-windows-x64.msi"
+      - name: Collect
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build\bin\ESP32-S3-Key-PIN-Manager-amd64-installer.exe "dist\ESP32-S3-Key-PIN-Manager-$env:VERSION-windows-x64-setup.exe"
+          Copy-Item build\bin\*.msi dist\
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
