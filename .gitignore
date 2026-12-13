@@ -1,6 +1,6 @@
-build/bin/
-dist/
+/build/bin/
+/dist/
 frontend/wailsjs/
 .DS_Store
-backup/
+/backup/
 firmware/target/

@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32-S3 Key PIN Manager</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1c2230; --muted:#667085; --line:#e3e6ec;
+          --accent:#2d5bd7; --ok:#16794c; --okbg:#e8f6ee; --err:#b42318; --errbg:#fdecea; --warn:#93600a; --warnbg:#fdf4e3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171d; --card:#1d2129; --text:#e7eaf0; --muted:#98a1b3; --line:#2e3440;
+            --accent:#6d8ff0; --ok:#5fd39a; --okbg:#173326; --err:#ff8a80; --errbg:#3a1d1d; --warn:#f2c26b; --warnbg:#3a2f17; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background:var(--bg); color:var(--text); -webkit-user-select:none; user-select:none; }
+  main { max-width:420px; margin:0 auto; padding:24px 20px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .keyrow { display:flex; align-items:center; gap:10px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--muted); flex:none; }
+  .dot.on { background:var(--ok); }
+  .keyname { font-weight:600; }
+  .keymeta { color:var(--muted); font-size:12.5px; }
+  .grow { flex:1; min-width:0; }
+  select { width:100%; margin-top:10px; padding:7px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+  label { display:block; font-weight:600; margin:12px 0 5px; }
+  label:first-child { margin-top:0; }
+  .field { position:relative; }
+  input[type=password], input[type=text] { width:100%; padding:10px 64px 10px 11px; font-size:15px; border-radius:8px;
+         border:1px solid var(--line); background:var(--card); color:var(--text); -webkit-user-select:text; user-select:text; }
+  input:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:transparent; }
+  .reveal { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none;
+            color:var(--accent); font-size:12.5px; cursor:pointer; padding:4px 6px; }
+  .hint { color:var(--muted); font-size:12.5px; margin-top:5px; min-height:18px; }
+  .hint.bad { color:var(--err); }
+  button.primary { width:100%; padding:11px; font-size:15px; font-weight:600; border:0; border-radius:9px;
+                   background:var(--accent); color:#fff; cursor:pointer; margin-top:16px; }
+  button.primary:disabled { opacity:.45; cursor:default; }
+  button.link { border:0; background:none; color:var(--accent); cursor:pointer; font-size:13px; padding:4px; }
+  .msg { border-radius:9px; padding:11px 13px; margin-top:14px; display:none; }
+  .msg.show { display:block; }
+  .msg.ok { background:var(--okbg); color:var(--ok); }
+  .msg.err { background:var(--errbg); color:var(--err); }
+  .msg.warn { background:var(--warnbg); color:var(--warn); }
+  .spin { display:inline-block; width:13px; height:13px; border:2px solid #fff8; border-top-color:#fff; border-radius:50%;
+          animation:r .8s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes r { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Change security key PIN</h1>
+  <p class="sub">Plug in your ESP32-S3 key, enter its current PIN, and choose a new one.</p>
+
+  <section class="card" aria-live="polite">
+    <div class="keyrow">
+      <span id="dot" class="dot"></span>
+      <div class="grow">
+        <div id="keyName" class="keyname">Looking for your key…</div>
+        <div id="keyMeta" class="keymeta">&nbsp;</div>
+      </div>
+      <button id="refresh" class="link" type="button">Refresh</button>
+    </div>
+    <select id="keySelect" hidden></select>
+  </section>
+
+  <form id="form" class="card" autocomplete="off">
+    <div id="curWrap">
+    <label for="cur">Current PIN</label>
+    <div class="field"><input id="cur" type="password" maxlength="63" spellcheck="false"><button type="button" class="reveal" data-for="cur">Show</button></div>
+    </div>
+    <label for="new1">New PIN</label>
+    <div class="field"><input id="new1" type="password" maxlength="63" spellcheck="false"><button type="button" class="reveal" data-for="new1">Show</button></div>
+    <div id="newHint" class="hint">At least 4 characters.</div>
+    <label for="new2">Confirm new PIN</label>
+    <div class="field"><input id="new2" type="password" maxlength="63" spellcheck="false"><button type="button" class="reveal" data-for="new2">Show</button></div>
+    <div id="matchHint" class="hint"></div>
+    <button id="submit" class="primary" type="submit" disabled>Change PIN</button>
+    <div id="msg" class="msg" role="status"></div>
+  </form>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const api = () => window.go && window.go.main && window.go.main.App;
+let keys = [], selected = "", status = null, busy = false, pollTimer = null;
+
+function setMsg(kind, text) {
+  const m = $("msg");
+  m.className = "msg" + (kind ? " show " + kind : "");
+  m.textContent = text || "";
+}
+
+function utf8Len(s) { return new TextEncoder().encode(s).length; }
+function cpLen(s) { return [...s].length; }
+
+function validate() {
+  const min = (status && status.minPinLength) || 4;
+  const cur = $("cur").value, a = $("new1").value, b = $("new2").value;
+  let ok = true;
+  $("newHint").className = "hint";
+  $("newHint").textContent = `At least ${min} characters.`;
+  if (a && cpLen(a) < min) { $("newHint").className = "hint bad"; ok = false; }
+  if (a && utf8Len(a) > 63) { $("newHint").className = "hint bad"; $("newHint").textContent = "Too long (max 63 bytes)."; ok = false; }
+  if (a && cur && a === cur && status && status.pinSet) { $("newHint").className = "hint bad"; $("newHint").textContent = "The new PIN must be different from the current PIN."; ok = false; }
+  $("matchHint").className = "hint";
+  $("matchHint").textContent = "";
+  if (b && a !== b) { $("matchHint").className = "hint bad"; $("matchHint").textContent = "PINs do not match."; ok = false; }
+  const setMode = status && status.pinSupported && !status.pinSet;
+  const ready = ok && (cur || setMode) && a && b && status && status.pinSupported && status.retries !== 0 && !busy;
+  $("submit").disabled = !ready;
+  return ready;
+}
+
+function showKey() {
+  const sel = $("keySelect");
+  sel.hidden = keys.length < 2;
+  sel.innerHTML = keys.map(k => `<option value="${encodeURIComponent(k.path)}">${k.product || "Security key"} (${k.serial || "no serial"})</option>`).join("");
+  if (selected) sel.value = encodeURIComponent(selected);
+  if (!keys.length) {
+    $("dot").className = "dot";
+    $("keyName").textContent = "No ESP32-S3 key connected";
+    $("keyMeta").textContent = "Plug in your key. This window updates automatically.";
+    return;
+  }
+  const k = keys.find(k => k.path === selected) || keys[0];
+  $("dot").className = "dot on";
+  $("keyName").textContent = k.product || "ESP32-S3 security key";
+  let meta = `Serial ${k.serial || "unknown"}`;
+  if (status) {
+    if (!status.pinSupported) meta += " · PIN not supported";
+    else if (!status.pinSet) meta += " · no PIN set";
+    else if (status.retries >= 0) meta += ` · ${status.retries} PIN attempt${status.retries === 1 ? "" : "s"} left`;
+  }
+  $("keyMeta").textContent = meta;
+}
+
+async function refresh() {
+  if (busy || !api()) return;
+  try {
+    keys = await api().ListKeys();
+    if (!keys.find(k => k.path === selected)) { selected = keys.length ? keys[0].path : ""; status = null; }
+    if (selected) {
+      try {
+        status = await api().KeyStatus(selected);
+        if (!status.pinSupported) setMsg("warn", "This key does not support a PIN.");
+        else if (!status.pinSet) setMsg("warn", "This key has no PIN yet. Choose one below to protect the key.");
+        else if (status.retries === 0) setMsg("err", "This key's PIN is blocked. The key must be reset.");
+      } catch (e) { status = null; setMsg("err", String(e)); }
+    } else {
+      status = null;
+    }
+  } catch (e) {
+    keys = []; status = null; setMsg("err", String(e));
+  }
+  showKey();
+  applyMode();
+  validate();
+  clearTimeout(pollTimer);
+  if (!keys.length) pollTimer = setTimeout(refresh, 2000);
+}
+
+function applyMode() {
+  const setMode = !!(status && status.pinSupported && !status.pinSet);
+  $("curWrap").hidden = setMode;
+  if (setMode) $("cur").value = "";
+  document.querySelector("h1").textContent = setMode ? "Set security key PIN" : "Change security key PIN";
+  if (!busy) $("submit").textContent = setMode ? "Set PIN" : "Change PIN";
+}
+
+$("refresh").onclick = () => { setMsg(); refresh(); };
+$("keySelect").onchange = e => { selected = decodeURIComponent(e.target.value); status = null; setMsg(); refresh(); };
+["cur", "new1", "new2"].forEach(id => $(id).addEventListener("input", validate));
+document.querySelectorAll(".reveal").forEach(b => b.onclick = () => {
+  const i = $(b.dataset.for); const show = i.type === "password";
+  i.type = show ? "text" : "password"; b.textContent = show ? "Hide" : "Show";
+});
+
+$("form").onsubmit = async ev => {
+  ev.preventDefault();
+  if (!validate()) return;
+  busy = true; validate();
+  const setMode = !status.pinSet;
+  $("submit").innerHTML = '<span class="spin"></span>' + (setMode ? "Setting PIN…" : "Changing PIN…");
+  setMsg();
+  try {
+    if (setMode) await api().SetPIN(selected, $("new1").value);
+    else await api().ChangePIN(selected, $("cur").value, $("new1").value);
+    ["cur", "new1", "new2"].forEach(id => $(id).value = "");
+    setMsg("ok", setMode ? "Your PIN was set. Use it from now on." : "Your PIN was changed. Use the new PIN from now on.");
+  } catch (e) {
+    setMsg("err", String(e));
+    $("cur").select();
+  } finally {
+    busy = false;
+    const keep = $("msg").className;
+    const keepText = $("msg").textContent;
+    await refresh();
+    if (keep.includes("ok") || keep.includes("err")) { $("msg").className = keep; $("msg").textContent = keepText; }
+  }
+};
+
+window.addEventListener("load", () => { refresh(); $("cur").focus(); });
+</script>
+</body>
+</html>
