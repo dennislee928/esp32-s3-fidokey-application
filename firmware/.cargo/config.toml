@@ -1,8 +1,11 @@
 [target.xtensa-esp32s3-none-elf]
 runner = "espflash flash --monitor --chip esp32s3"
 
+[env]
+ESP_LOG = "info"
+
 [build]
-rustflags = ["-C", "link-arg=-nostartfiles"]
+rustflags = ["-C", "link-arg=-nostartfiles", "-C", "link-arg=-Wl,-Tlinkall.x"]
 target = "xtensa-esp32s3-none-elf"
 
 [unstable]
